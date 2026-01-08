@@ -1,0 +1,158 @@
+# Example: SvelteKit + Supabase Feature Development
+# This config demonstrates parallel development of auth and multi-format features
+
+version: "1.0"
+name: "rally-hq-r2"
+mode: "predefined"
+
+# Project commands (adjust to your stack)
+commands:
+  install: "npm install"
+  check: "npm run check"
+  test: "npm test"
+  build: "npm run build"
+  types: "npx supabase gen types typescript --local > src/lib/types/database-generated.ts"
+
+# Git configuration
+git:
+  worktree_dir: ".worktrees"
+  branch_prefix: "feature/"
+  integration_branch: "feature/r2-integration"
+
+# Human checkpoints before critical operations
+approval_gates:
+  - before: "parallel"
+    message: "Review the phase breakdown above. Ready to start parallel execution?"
+  - before: "merge"
+    message: "All parallel phases complete. Ready to merge branches?"
+  - before: "pr"
+    message: "Integration verified. Create pull request?"
+
+# Post-merge hooks
+post_merge:
+  - command: "npx supabase gen types typescript --local > src/lib/types/database-generated.ts"
+    description: "Regenerate TypeScript types from merged schema"
+  - command: "npm run check"
+    description: "Verify type safety"
+
+# Cleanup configuration
+cleanup:
+  ephemeral_docs:
+    - "docs/R2_TASK.md"
+    - "docs/R2_PROGRESS.md"
+  message: "Review and remove task-specific documentation before PR"
+
+# Phase definitions
+phases:
+  # Parallel Phase 1: Delegate Roles
+  - id: "delegate-roles"
+    name: "Delegate Roles"
+    description: |
+      Implement team captain authority to delegate scoring rights.
+      Captains can designate team members as scorekeepers.
+    worktree: "delegate-roles"
+    branch: "feature/r2-delegate-roles"
+    group: "parallel-1"
+    owns:
+      - "src/lib/services/delegation/**"
+      - "src/routes/(app)/manage/[slug]/delegation/**"
+      - "supabase/migrations/*delegation*"
+    checkpoints:
+      - id: "delegate.1"
+        description: "Create delegation schema migration"
+        files:
+          - "supabase/migrations/*delegation*"
+      - id: "delegate.2"
+        description: "Implement delegation service"
+        files:
+          - "src/lib/services/delegation/**"
+      - id: "delegate.3"
+        description: "Create delegation UI components"
+        files:
+          - "src/routes/(app)/manage/[slug]/delegation/**"
+      - id: "delegate.4"
+        description: "Add tests and verify"
+    context:
+      - "docs/ARCHITECTURE.md"
+      - "docs/PATTERNS.md"
+
+  # Parallel Phase 2: Multi-Format Support
+  - id: "multi-format"
+    name: "Multi-Format Tournaments"
+    description: |
+      Support multiple tournament formats beyond single elimination.
+      Add round-robin, double elimination, and Swiss formats.
+    worktree: "multi-format"
+    branch: "feature/r2-multi-format"
+    group: "parallel-1"
+    owns:
+      - "src/lib/services/formats/**"
+      - "src/lib/tournament/formats/**"
+      - "supabase/migrations/*format*"
+    checkpoints:
+      - id: "format.1"
+        description: "Define format type schema"
+        files:
+          - "supabase/migrations/*format*"
+      - id: "format.2"
+        description: "Implement format engines"
+        files:
+          - "src/lib/tournament/formats/**"
+      - id: "format.3"
+        description: "Create format selection UI"
+        files:
+          - "src/routes/(app)/create/**"
+      - id: "format.4"
+        description: "Add tests and verify"
+    context:
+      - "docs/ARCHITECTURE.md"
+      - "src/lib/tournament.ts"
+
+  # Serial Phase: Integration (runs after parallel phases)
+  - id: "integration"
+    name: "Integration & Polish"
+    description: |
+      Merge parallel branches, resolve conflicts, regenerate types,
+      and ensure everything works together.
+    worktree: null  # Uses main project directory
+    branch: "feature/r2-integration"
+    group: "serial-1"
+    depends_on:
+      - "delegate-roles"
+      - "multi-format"
+    owns:
+      - "src/lib/types/database-generated.ts"  # Can modify conflict zone
+    checkpoints:
+      - id: "integrate.1"
+        description: "Merge delegate-roles branch"
+      - id: "integrate.2"
+        description: "Merge multi-format branch"
+      - id: "integrate.3"
+        description: "Regenerate TypeScript types"
+      - id: "integrate.4"
+        description: "Run full test suite"
+      - id: "integrate.5"
+        description: "Manual QA verification"
+
+# Conflict zones - files that phases cannot modify
+# These are resolved during the integration phase
+conflict_zones:
+  - "src/lib/types/database-generated.ts"
+  - "package-lock.json"
+  - "supabase/schema.sql"
+
+# Dynamic mode settings (for future AI-generated phases)
+dynamic:
+  max_parallel_phases: 4
+  max_serial_phases: 2
+  always_conflict:
+    - "**/*.lock"
+    - "**/database*.ts"
+    - "**/schema.sql"
+  analysis_prompt: |
+    Analyze the following task and break it into parallel-safe phases:
+
+    1. Identify independent work streams
+    2. Define file ownership boundaries
+    3. List checkpoints for each phase
+    4. Identify shared resources (conflict zones)
